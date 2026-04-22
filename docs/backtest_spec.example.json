@@ -1,0 +1,54 @@
+{
+  "spec_version": "backtest_spec.v1",
+  "name": "demo-breakout-nvda-aapl",
+  "description": "Synthetic daily breakout demo run for the MVP service.",
+  "source": {
+    "source_app": "trading-research-app",
+    "requested_by": "pere"
+  },
+  "target": {
+    "hypothesis_code": "breakout_continuation",
+    "strategy_code": "daily_breakout_long"
+  },
+  "universe": {
+    "symbols": ["NVDA", "AAPL"]
+  },
+  "data": {
+    "source_type": "synthetic_demo",
+    "timeframe": "1D",
+    "start_date": "2024-01-01",
+    "end_date": "2024-06-30",
+    "seed": 17
+  },
+  "strategy": {
+    "engine": "native_daily_ohlcv_replay",
+    "side": "long",
+    "entry_rule": {
+      "kind": "breakout_high",
+      "lookback_days": 20
+    },
+    "exit_rule": {
+      "kind": "risk_or_time",
+      "max_hold_days": 12,
+      "stop_loss_pct": 0.05,
+      "take_profit_pct": 0.1
+    }
+  },
+  "execution_model": {
+    "initial_cash": 100000,
+    "position_size_pct": 0.1,
+    "commission_bps": 5,
+    "slippage_bps": 2
+  },
+  "validation_plan": {
+    "split_mode": "date_ratio",
+    "train_ratio": 0.7
+  },
+  "outputs": {
+    "include_trades": true,
+    "include_equity": true
+  },
+  "metadata": {
+    "notes": "MVP example using the built-in synthetic dataset."
+  }
+}
