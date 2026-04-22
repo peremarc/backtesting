@@ -2,6 +2,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db_session
+from app.domains.backtests.list_schemas import BacktestRunListRead
+from app.domains.backtests.list_service import BacktestListService
 from app.domains.backtests.runtime import get_backtest_runtime
 from app.domains.backtests.schemas import (
     BacktestArtifactsRead,
@@ -20,6 +22,10 @@ def get_service() -> BacktestService:
     return BacktestService()
 
 
+def get_list_service() -> BacktestListService:
+    return BacktestListService()
+
+
 @router.post("", response_model=BacktestRunRead, status_code=status.HTTP_202_ACCEPTED)
 def create_backtest_run(
     payload: BacktestSpec,
@@ -29,6 +35,16 @@ def create_backtest_run(
     run = service.create_run(session, spec=payload)
     get_backtest_runtime().submit(run.id)
     return service.to_read_model(run)
+
+
+@router.get("", response_model=BacktestRunListRead)
+def list_backtest_runs(
+    status_filter: str | None = None,
+    engine: str | None = None,
+    session: Session = Depends(get_db_session),
+    service: BacktestListService = Depends(get_list_service),
+) -> BacktestRunListRead:
+    return service.list_runs(session, status_filter=status_filter, engine=engine)
 
 
 @router.get("/{run_id}", response_model=BacktestRunRead)
