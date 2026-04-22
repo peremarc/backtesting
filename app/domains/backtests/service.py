@@ -283,6 +283,16 @@ class BacktestService:
         artifact_dir = self.settings.artifact_dir / run.id
         artifact_dir.mkdir(parents=True, exist_ok=True)
         artifacts = {
+            "dataset_snapshot": {
+                "path": artifact_dir / "dataset_snapshot.json",
+                "payload": {
+                    "run_id": run.id,
+                    "dataset_version": result.dataset_snapshot.dataset_version,
+                    "metadata": result.dataset_snapshot.metadata,
+                },
+                "content_type": "application/json",
+                "db_payload_mode": "full",
+            },
             "metrics": {
                 "path": artifact_dir / "metrics.json",
                 "payload": {
@@ -291,16 +301,19 @@ class BacktestService:
                     "items": result.metrics_by_scope,
                 },
                 "content_type": "application/json",
+                "db_payload_mode": "relative_path",
             },
             "trades": {
                 "path": artifact_dir / "trades.json",
                 "payload": {"run_id": run.id, "items": [trade.__dict__ for trade in result.trades]},
                 "content_type": "application/json",
+                "db_payload_mode": "relative_path",
             },
             "equity": {
                 "path": artifact_dir / "equity.json",
                 "payload": {"run_id": run.id, "items": [point.__dict__ for point in result.equity_points]},
                 "content_type": "application/json",
+                "db_payload_mode": "relative_path",
             },
         }
 
@@ -308,6 +321,9 @@ class BacktestService:
             serializable = json.loads(json.dumps(artifact["payload"], default=_json_default))
             artifact_path = artifact["path"]
             artifact_path.write_text(json.dumps(serializable, indent=2), encoding="utf-8")
+            db_payload = serializable
+            if artifact["db_payload_mode"] == "relative_path":
+                db_payload = {"relative_path": str(artifact_path.relative_to(self.settings.data_dir.parent))}
             session.add(
                 BacktestArtifact(
                     run_id=run.id,
@@ -315,7 +331,7 @@ class BacktestService:
                     content_type=artifact["content_type"],
                     file_path=str(artifact_path.relative_to(self.settings.data_dir.parent)),
                     size_bytes=artifact_path.stat().st_size,
-                    payload={"relative_path": str(artifact_path.relative_to(self.settings.data_dir.parent))},
+                    payload=db_payload,
                 )
             )
 
