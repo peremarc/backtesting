@@ -43,6 +43,20 @@ def get_backtest_run(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+@router.post("/{run_id}/rerun", response_model=BacktestRunRead, status_code=status.HTTP_202_ACCEPTED)
+def rerun_backtest_run(
+    run_id: str,
+    session: Session = Depends(get_db_session),
+    service: BacktestService = Depends(get_service),
+) -> BacktestRunRead:
+    try:
+        run = service.rerun(session, run_id=run_id)
+    except BacktestNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    get_backtest_runtime().submit(run.id)
+    return service.to_read_model(run)
+
+
 @router.get("/{run_id}/metrics", response_model=BacktestMetricsRead)
 def get_backtest_metrics(
     run_id: str,

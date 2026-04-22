@@ -56,6 +56,11 @@ class BacktestService:
         session.refresh(run)
         return run
 
+    def rerun(self, session: Session, *, run_id: str) -> BacktestRun:
+        source_run = self.get_run(session, run_id)
+        spec = BacktestSpec.model_validate(source_run.spec_payload)
+        return self.create_run(session, spec=spec)
+
     def get_run(self, session: Session, run_id: str) -> BacktestRun:
         run = session.get(BacktestRun, run_id)
         if run is None:

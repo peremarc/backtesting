@@ -6,6 +6,18 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 
+def _normalize_symbol(value: str) -> str:
+    return value.strip().upper()
+
+
+def _join_dates(values: list[date]) -> str:
+    return ", ".join(item.isoformat() for item in values)
+
+
+def _join_symbol_issues(values: dict[str, list[date]]) -> str:
+    return "; ".join(f"{symbol}={_join_dates(items)}" for symbol, items in sorted(values.items()))
+
+
 class SourceSpec(BaseModel):
     source_app: str | None = None
     requested_by: str | None = None
@@ -18,14 +30,26 @@ class TargetSpec(BaseModel):
 
 
 class UniverseSpec(BaseModel):
-    symbols: list[str] = Field(min_length=1)
+    symbols: list[str]
 
     @field_validator("symbols")
     @classmethod
     def normalize_symbols(cls, value: list[str]) -> list[str]:
-        normalized = [item.strip().upper() for item in value if item.strip()]
-        if not normalized:
+        if not value:
             raise ValueError("At least one symbol is required.")
+        normalized: list[str] = []
+        duplicates: list[str] = []
+        seen: set[str] = set()
+        for item in value:
+            symbol = _normalize_symbol(item)
+            if not symbol:
+                raise ValueError("symbols must not contain blank entries")
+            if symbol in seen and symbol not in duplicates:
+                duplicates.append(symbol)
+            seen.add(symbol)
+            normalized.append(symbol)
+        if duplicates:
+            raise ValueError(f"symbols contains duplicate entries: {', '.join(duplicates)}")
         return normalized
 
 
@@ -54,12 +78,65 @@ class DataSpec(BaseModel):
     seed: int = 17
     bars_by_symbol: dict[str, list[DailyBar]] | None = None
 
+    @field_validator("bars_by_symbol", mode="before")
+    @classmethod
+    def normalize_bars_by_symbol(cls, value: Any) -> Any:
+        if value is None or not isinstance(value, dict):
+            return value
+        normalized: dict[str, Any] = {}
+        duplicates: list[str] = []
+        for raw_symbol, bars in value.items():
+            if not isinstance(raw_symbol, str):
+                raise ValueError("bars_by_symbol keys must be strings")
+            symbol = _normalize_symbol(raw_symbol)
+            if not symbol:
+                raise ValueError("bars_by_symbol must not contain blank symbol keys")
+            if symbol in normalized and symbol not in duplicates:
+                duplicates.append(symbol)
+            normalized[symbol] = bars
+        if duplicates:
+            raise ValueError(f"bars_by_symbol contains duplicate symbols: {', '.join(duplicates)}")
+        return normalized
+
     @model_validator(mode="after")
     def validate_dates_and_source(self):
         if self.end_date < self.start_date:
             raise ValueError("end_date must be >= start_date")
         if self.source_type == "inline_bars" and not self.bars_by_symbol:
             raise ValueError("inline_bars source requires bars_by_symbol")
+        if self.source_type != "inline_bars" or not self.bars_by_symbol:
+            return self
+        empty_symbols = [symbol for symbol, bars in sorted(self.bars_by_symbol.items()) if not bars]
+        if empty_symbols:
+            raise ValueError(
+                f"inline_bars requires at least one bar for symbols: {', '.join(empty_symbols)}"
+            )
+        duplicate_dates: dict[str, list[date]] = {}
+        outside_range: dict[str, list[date]] = {}
+        for symbol, bars in sorted(self.bars_by_symbol.items()):
+            seen_dates: set[date] = set()
+            symbol_duplicates: list[date] = []
+            symbol_outside_range: list[date] = []
+            for bar in bars:
+                if bar.date in seen_dates and bar.date not in symbol_duplicates:
+                    symbol_duplicates.append(bar.date)
+                seen_dates.add(bar.date)
+                if not self.start_date <= bar.date <= self.end_date and bar.date not in symbol_outside_range:
+                    symbol_outside_range.append(bar.date)
+            if symbol_duplicates:
+                duplicate_dates[symbol] = symbol_duplicates
+            if symbol_outside_range:
+                outside_range[symbol] = symbol_outside_range
+        if duplicate_dates:
+            raise ValueError(
+                f"inline_bars contains duplicate trading dates: {_join_symbol_issues(duplicate_dates)}"
+            )
+        if outside_range:
+            raise ValueError(
+                "inline_bars contains bars outside "
+                f"{self.start_date.isoformat()}..{self.end_date.isoformat()}: "
+                f"{_join_symbol_issues(outside_range)}"
+            )
         return self
 
 
@@ -117,7 +194,7 @@ class BacktestSpec(BaseModel):
     def validate_universe_coverage(self):
         if self.data.source_type != "inline_bars" or not self.data.bars_by_symbol:
             return self
-        missing = [symbol for symbol in self.universe.symbols if symbol not in self.data.bars_by_symbol]
+        missing = sorted(symbol for symbol in self.universe.symbols if symbol not in self.data.bars_by_symbol)
         if missing:
             raise ValueError(f"bars_by_symbol is missing symbols: {', '.join(missing)}")
         return self
