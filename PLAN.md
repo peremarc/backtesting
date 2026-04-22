@@ -23,6 +23,19 @@
 
   ---
 
+  ## Estado de implementación actual
+
+  Estado resumido del repo a fecha de esta documentación:
+
+  - Fase 1: implementada
+  - Fase 2: implementada
+  - Extras ya disponibles: listado de runs, `rerun`, `compare`, `download_url` por artifact y export de artifacts por API
+  - Pendiente del roadmap largo: dataset real versionado, `walk-forward`, estrategias más expresivas,
+    integración más rica con `research_task` y `skill_candidate`, más universos o timeframes y posible adapter a
+    `LEAN`
+
+  ---
+
   ## Objetivo principal
 
   Permitir que un cliente externo, como el bot de trading principal, pueda recorrer este flujo:
@@ -220,20 +233,19 @@
 
   ---
 
-  ## API mínima v1
+  ## API actual
 
-  - `GET /health`
-  - `GET /capabilities`
+  - `GET /api/v1/health`
+  - `GET /api/v1/capabilities`
   - `POST /api/v1/backtests`
+  - `GET /api/v1/backtests`
   - `GET /api/v1/backtests/{run_id}`
   - `GET /api/v1/backtests/{run_id}/metrics`
   - `GET /api/v1/backtests/{run_id}/trades`
   - `GET /api/v1/backtests/{run_id}/equity`
   - `GET /api/v1/backtests/{run_id}/artifacts`
+  - `GET /api/v1/backtests/{run_id}/artifacts/{artifact_type}`
   - `POST /api/v1/backtests/{run_id}/cancel`
-
-  Opcional poco después:
-
   - `POST /api/v1/backtests/{run_id}/rerun`
   - `POST /api/v1/backtests/compare`
 
@@ -285,29 +297,29 @@
   ## Roadmap
 
   ### Fase 1
-  - scaffolding del servicio
-  - modelo `BacktestRun`
-  - `BacktestSpec` v1
-  - engine `native_daily_ohlcv_replay`
-  - runs asíncronos
-  - métricas básicas
-  - trades + equity curve
+  - [x] scaffolding del servicio
+  - [x] modelo `BacktestRun`
+  - [x] `BacktestSpec` v1
+  - [x] engine `native_daily_ohlcv_replay`
+  - [x] runs asíncronos
+  - [x] métricas básicas
+  - [x] trades + equity curve
 
   ### Fase 2
-  - comparación entre runs
-  - dataset snapshots más explícitos
-  - artifacts exportables
-  - mejor trazabilidad de splits `in/out of sample`
+  - [x] comparación entre runs
+  - [x] dataset snapshots más explícitos
+  - [x] artifacts exportables
+  - [x] mejor trazabilidad de splits `in/out of sample`
 
   ### Fase 3
-  - walk-forward
-  - strategy templates más expresivos
-  - integración más rica con `skill_candidate` y `research_task`
+  - [ ] walk-forward
+  - [ ] strategy templates más expresivos
+  - [ ] integración más rica con `skill_candidate` y `research_task`
 
   ### Fase 4
-  - posible adapter a `LEAN`
-  - soportar más universos o más timeframes
-  - UI propia si realmente hace falta
+  - [ ] posible adapter a `LEAN`
+  - [ ] soportar más universos o más timeframes
+  - [ ] UI propia si realmente hace falta
 
   ---
 

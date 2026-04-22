@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 def _normalize_symbol(value: str) -> str:
@@ -71,7 +71,7 @@ class DailyBar(BaseModel):
 
 
 class DataSpec(BaseModel):
-    source_type: Literal["synthetic_demo", "inline_bars"] = "synthetic_demo"
+    source_type: Literal["synthetic_demo", "inline_bars", "yahoo_chart"] = "synthetic_demo"
     timeframe: Literal["1D"] = "1D"
     start_date: date
     end_date: date
@@ -141,15 +141,42 @@ class DataSpec(BaseModel):
 
 
 class EntryRuleSpec(BaseModel):
-    kind: Literal["breakout_high"] = "breakout_high"
-    lookback_days: int = Field(default=20, ge=2, le=252)
+    kind: Literal["breakout_high", "moving_average_cross"] = "breakout_high"
+    lookback_days: int | None = Field(default=20, ge=2, le=252)
+    fast_window: int | None = Field(default=None, ge=2, le=252)
+    slow_window: int | None = Field(default=None, ge=3, le=504)
+
+    @model_validator(mode="after")
+    def validate_rule_shape(self):
+        if self.kind == "breakout_high":
+            if self.lookback_days is None:
+                raise ValueError("breakout_high requires lookback_days")
+            return self
+        if self.fast_window is None:
+            self.fast_window = 20
+        if self.slow_window is None:
+            self.slow_window = 50
+        if self.fast_window >= self.slow_window:
+            raise ValueError("moving_average_cross requires fast_window < slow_window")
+        return self
 
 
 class ExitRuleSpec(BaseModel):
-    kind: Literal["risk_or_time"] = "risk_or_time"
-    max_hold_days: int = Field(default=10, ge=1, le=252)
-    stop_loss_pct: float = Field(default=0.05, gt=0, le=0.99)
-    take_profit_pct: float = Field(default=0.10, gt=0, le=5.0)
+    kind: Literal["risk_or_time", "moving_average_crossunder"] = "risk_or_time"
+    max_hold_days: int | None = Field(default=10, ge=1, le=252)
+    stop_loss_pct: float | None = Field(default=0.05, gt=0, le=0.99)
+    take_profit_pct: float | None = Field(default=0.10, gt=0, le=5.0)
+
+    @model_validator(mode="after")
+    def validate_rule_shape(self):
+        if self.kind == "risk_or_time":
+            if self.max_hold_days is None:
+                raise ValueError("risk_or_time requires max_hold_days")
+            if self.stop_loss_pct is None:
+                raise ValueError("risk_or_time requires stop_loss_pct")
+            if self.take_profit_pct is None:
+                raise ValueError("risk_or_time requires take_profit_pct")
+        return self
 
 
 class StrategySpec(BaseModel):
@@ -157,6 +184,20 @@ class StrategySpec(BaseModel):
     side: Literal["long"] = "long"
     entry_rule: EntryRuleSpec = Field(default_factory=EntryRuleSpec)
     exit_rule: ExitRuleSpec = Field(default_factory=ExitRuleSpec)
+
+    @model_validator(mode="after")
+    def validate_supported_pairing(self):
+        supported_pairs = {
+            ("breakout_high", "risk_or_time"),
+            ("moving_average_cross", "moving_average_crossunder"),
+        }
+        pair = (self.entry_rule.kind, self.exit_rule.kind)
+        if pair not in supported_pairs:
+            raise ValueError(
+                "Unsupported strategy combination. "
+                "Use breakout_high + risk_or_time or moving_average_cross + moving_average_crossunder."
+            )
+        return self
 
 
 class ExecutionModelSpec(BaseModel):
@@ -226,6 +267,8 @@ class BacktestMetricScopeRead(BaseModel):
 class BacktestMetricsRead(BaseModel):
     run_id: str
     status: str
+    dataset_version: str
+    split_summary: dict[str, Any] | None = None
     items: list[BacktestMetricScopeRead]
 
 
@@ -248,6 +291,8 @@ class BacktestTradeRead(BaseModel):
 class BacktestTradesRead(BaseModel):
     run_id: str
     status: str
+    dataset_version: str
+    split_summary: dict[str, Any] | None = None
     items: list[BacktestTradeRead]
 
 
@@ -262,6 +307,8 @@ class BacktestEquityPointRead(BaseModel):
 class BacktestEquityRead(BaseModel):
     run_id: str
     status: str
+    dataset_version: str
+    split_summary: dict[str, Any] | None = None
     items: list[BacktestEquityPointRead]
 
 
@@ -270,6 +317,7 @@ class BacktestArtifactRead(BaseModel):
     content_type: str
     file_path: str
     size_bytes: int
+    download_url: str | None = None
     payload: dict[str, Any] | None = None
 
 
@@ -279,15 +327,105 @@ class BacktestArtifactsRead(BaseModel):
     items: list[BacktestArtifactRead]
 
 
+class DiscoveryEndpointsRead(BaseModel):
+    root: str
+    playground: str
+    docs: str
+    redoc: str
+    openapi: str
+    health: str
+    capabilities: str
+    ai_context: str
+    ai_help: str
+
+
+class SupportedStrategyTemplateRead(BaseModel):
+    template_id: str
+    name: str
+    description: str
+    entry_rule_kind: str
+    exit_rule_kind: str
+
+
 class CapabilitiesRead(BaseModel):
     service: str
     version: str
+    discovery: DiscoveryEndpointsRead
     engines: list[str]
     supported_data_sources: list[str]
     supported_timeframes: list[str]
     supported_entry_rules: list[str]
     supported_exit_rules: list[str]
+    supported_strategy_templates: list[SupportedStrategyTemplateRead]
     validation_modes: list[str]
+    run_statuses: list[str]
+    terminal_run_statuses: list[str]
+    result_scopes: list[str]
+    artifact_types: list[str]
+
+
+class AIContextContractRead(BaseModel):
+    spec_version: str
+    engines: list[str]
+    supported_data_sources: list[str]
+    supported_timeframes: list[str]
+    supported_entry_rules: list[str]
+    supported_exit_rules: list[str]
+    supported_strategy_templates: list[SupportedStrategyTemplateRead]
+    validation_modes: list[str]
+    run_statuses: list[str]
+    terminal_run_statuses: list[str]
+    result_scopes: list[str]
+    artifact_types: list[str]
+
+
+class AIContextDataSourceRead(BaseModel):
+    source_type: str
+    description: str
+    notes: list[str]
+
+
+class AIContextStrategyTemplateRead(BaseModel):
+    template_id: str
+    name: str
+    description: str
+    entry_rule: dict[str, Any]
+    exit_rule: dict[str, Any]
+    use_case: str
+
+
+class AIContextExampleRequestRead(BaseModel):
+    method: str
+    path: str
+    json_body: dict[str, Any] | None = Field(default=None, alias="json", serialization_alias="json")
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class AIContextExampleRead(BaseModel):
+    goal: str
+    requests: list[AIContextExampleRequestRead]
+
+
+class AIContextRead(BaseModel):
+    service: str
+    version: str
+    base_url: str
+    purpose: str
+    intended_consumer: str
+    discovery: DiscoveryEndpointsRead
+    endpoints: dict[str, str]
+    endpoint_urls: dict[str, str]
+    recommended_workflow: list[str]
+    integration_rules: list[str]
+    contract: AIContextContractRead
+    data_sources: list[AIContextDataSourceRead]
+    strategy_templates: list[AIContextStrategyTemplateRead]
+    minimal_backtest_request: dict[str, Any]
+    minimal_compare_request: dict[str, Any]
+    examples: list[AIContextExampleRead]
+    notes: list[str]
+    assistant_prompt: str
 
 
 class HealthRead(BaseModel):

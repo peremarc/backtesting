@@ -77,6 +77,7 @@ class BacktestCompareService:
                     completed_at=run.completed_at,
                     headline_metric=headline_metric,
                     headline_value=_coerce_float(overall.get(headline_metric)),
+                    split_summary=_split_summary(run.result_payload),
                     scopes=scopes,
                 )
             )
@@ -93,3 +94,12 @@ def _coerce_float(value) -> float | None:
     if value is None:
         return None
     return float(value)
+
+
+def _split_summary(payload) -> dict | None:
+    if not isinstance(payload, dict):
+        return None
+    split_summary = payload.get("split_summary")
+    if not isinstance(split_summary, dict):
+        return None
+    return dict(split_summary)

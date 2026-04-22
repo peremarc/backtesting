@@ -44,6 +44,7 @@ class BacktestCompareRunRead(BaseModel):
     completed_at: datetime | None = None
     headline_metric: str
     headline_value: float | None = None
+    split_summary: dict[str, Any] | None = None
     scopes: list[BacktestCompareMetricScopeRead]
 
 

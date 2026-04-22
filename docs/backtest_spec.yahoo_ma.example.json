@@ -1,0 +1,51 @@
+{
+  "spec_version": "backtest_spec.v1",
+  "name": "aapl-yahoo-moving-average-cross",
+  "description": "Daily moving average crossover on AAPL using Yahoo chart data.",
+  "source": {
+    "source_app": "trading-research-app",
+    "requested_by": "pere"
+  },
+  "target": {
+    "hypothesis_code": "moving_average_crossover",
+    "strategy_code": "moving_average_crossover_long"
+  },
+  "universe": {
+    "symbols": ["AAPL"]
+  },
+  "data": {
+    "source_type": "yahoo_chart",
+    "timeframe": "1D",
+    "start_date": "2025-04-22",
+    "end_date": "2026-04-22"
+  },
+  "strategy": {
+    "engine": "native_daily_ohlcv_replay",
+    "side": "long",
+    "entry_rule": {
+      "kind": "moving_average_cross",
+      "fast_window": 20,
+      "slow_window": 50
+    },
+    "exit_rule": {
+      "kind": "moving_average_crossunder"
+    }
+  },
+  "execution_model": {
+    "initial_cash": 100000,
+    "position_size_pct": 0.1,
+    "commission_bps": 5,
+    "slippage_bps": 2
+  },
+  "validation_plan": {
+    "split_mode": "date_ratio",
+    "train_ratio": 0.7
+  },
+  "outputs": {
+    "include_trades": true,
+    "include_equity": true
+  },
+  "metadata": {
+    "notes": "Example for the strategy lab and for future trading-research-app integration."
+  }
+}

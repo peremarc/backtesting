@@ -1,0 +1,1133 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Backtesting Strategy Lab</title>
+    <style>
+      :root {
+        --bg-top: #f6efdc;
+        --bg-bottom: #e9e0ca;
+        --panel: rgba(255, 251, 243, 0.92);
+        --panel-strong: rgba(255, 253, 247, 0.98);
+        --line: rgba(25, 34, 34, 0.1);
+        --ink: #152221;
+        --muted: #5f6d6b;
+        --accent: #b6542f;
+        --accent-soft: rgba(182, 84, 47, 0.12);
+        --secondary: #1d6c61;
+        --ok: #19674d;
+        --warn: #8e5c00;
+        --error: #9b2319;
+        --radius-xl: 28px;
+        --radius-lg: 20px;
+        --radius-md: 15px;
+        --shadow: 0 24px 50px rgba(44, 36, 27, 0.12);
+        --sans: "Avenir Next", "Segoe UI", sans-serif;
+        --mono: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: var(--sans);
+        color: var(--ink);
+        background:
+          radial-gradient(circle at top left, rgba(182, 84, 47, 0.16), transparent 32%),
+          radial-gradient(circle at top right, rgba(29, 108, 97, 0.14), transparent 30%),
+          linear-gradient(180deg, var(--bg-top) 0%, var(--bg-bottom) 100%);
+      }
+
+      body::before {
+        content: "";
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        background-image:
+          linear-gradient(rgba(21, 34, 33, 0.02) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(21, 34, 33, 0.02) 1px, transparent 1px);
+        background-size: 30px 30px;
+        mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.7), transparent);
+      }
+
+      a {
+        color: inherit;
+      }
+
+      .page {
+        width: min(1420px, calc(100vw - 24px));
+        margin: 12px auto 28px;
+        padding: 10px;
+      }
+
+      .hero {
+        display: grid;
+        gap: 18px;
+        grid-template-columns: minmax(0, 1.35fr) minmax(320px, 0.9fr);
+        margin-bottom: 18px;
+      }
+
+      .card {
+        border: 1px solid var(--line);
+        border-radius: var(--radius-xl);
+        background: var(--panel);
+        backdrop-filter: blur(10px);
+        box-shadow: var(--shadow);
+      }
+
+      .hero-main {
+        padding: 30px;
+      }
+
+      .hero-side {
+        padding: 24px;
+        display: grid;
+        gap: 12px;
+      }
+
+      .eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 13px;
+        border-radius: 999px;
+        background: var(--accent-soft);
+        color: #7b3517;
+        font-size: 12px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      h1,
+      h2,
+      h3 {
+        margin: 0;
+      }
+
+      h1 {
+        margin-top: 16px;
+        max-width: 12ch;
+        font-size: clamp(34px, 5vw, 68px);
+        letter-spacing: -0.055em;
+        line-height: 0.95;
+      }
+
+      .hero-copy {
+        margin: 16px 0 22px;
+        max-width: 65ch;
+        color: var(--muted);
+        font-size: 16px;
+        line-height: 1.68;
+      }
+
+      .hero-links {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+
+      .link-pill,
+      .artifact-link {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        border-radius: 999px;
+        text-decoration: none;
+        padding: 10px 14px;
+        font-size: 13px;
+        font-weight: 700;
+        border: 1px solid var(--line);
+        background: rgba(255, 255, 255, 0.72);
+      }
+
+      .metric-box {
+        padding: 16px 18px;
+        border-radius: var(--radius-lg);
+        background: rgba(255, 255, 255, 0.72);
+        border: 1px solid rgba(21, 34, 33, 0.08);
+      }
+
+      .metric-label {
+        font-size: 12px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+
+      .metric-value {
+        margin-top: 6px;
+        font-size: 22px;
+        font-weight: 800;
+      }
+
+      .layout {
+        display: grid;
+        gap: 18px;
+        grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.35fr);
+      }
+
+      .panel {
+        padding: 22px;
+      }
+
+      .panel-head {
+        display: flex;
+        align-items: end;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 16px;
+      }
+
+      .panel-title {
+        font-size: 26px;
+        letter-spacing: -0.04em;
+      }
+
+      .panel-copy {
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      .field-grid {
+        display: grid;
+        gap: 14px;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .field {
+        display: grid;
+        gap: 8px;
+      }
+
+      .field-wide {
+        grid-column: 1 / -1;
+      }
+
+      label {
+        color: var(--muted);
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+      }
+
+      input,
+      select {
+        width: 100%;
+        border: 1px solid rgba(21, 34, 33, 0.14);
+        border-radius: var(--radius-md);
+        background: var(--panel-strong);
+        color: var(--ink);
+        font: inherit;
+        padding: 13px 14px;
+        outline: none;
+      }
+
+      input:focus,
+      select:focus {
+        border-color: rgba(182, 84, 47, 0.6);
+        box-shadow: 0 0 0 4px rgba(182, 84, 47, 0.12);
+      }
+
+      .segment {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 4px;
+      }
+
+      button {
+        appearance: none;
+        border: 0;
+        cursor: pointer;
+        border-radius: 999px;
+        padding: 11px 16px;
+        font: inherit;
+        font-size: 14px;
+        font-weight: 800;
+        transition: transform 120ms ease, opacity 120ms ease;
+      }
+
+      button:hover {
+        transform: translateY(-1px);
+      }
+
+      button:disabled {
+        opacity: 0.65;
+        cursor: wait;
+        transform: none;
+      }
+
+      .button-primary {
+        color: #fff8f2;
+        background: linear-gradient(135deg, var(--accent) 0%, #8a3519 100%);
+        box-shadow: 0 12px 24px rgba(138, 53, 25, 0.22);
+      }
+
+      .button-soft {
+        color: var(--ink);
+        background: rgba(255, 255, 255, 0.8);
+        border: 1px solid var(--line);
+      }
+
+      .button-secondary {
+        color: #effaf7;
+        background: linear-gradient(135deg, var(--secondary) 0%, #134740 100%);
+        box-shadow: 0 12px 24px rgba(20, 71, 64, 0.2);
+      }
+
+      .status-strip {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 16px;
+        padding: 16px;
+        border-radius: var(--radius-lg);
+        background: linear-gradient(135deg, rgba(255, 255, 255, 0.9), rgba(247, 240, 227, 0.96));
+        border: 1px solid rgba(21, 34, 33, 0.08);
+      }
+
+      .status-title {
+        font-size: 16px;
+        font-weight: 800;
+      }
+
+      .status-text {
+        margin-top: 4px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      .status-chip {
+        padding: 10px 12px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      .status-idle {
+        color: var(--ink);
+        background: rgba(21, 34, 33, 0.08);
+      }
+
+      .status-ok {
+        color: var(--ok);
+        background: rgba(25, 103, 77, 0.14);
+      }
+
+      .status-warn {
+        color: var(--warn);
+        background: rgba(142, 92, 0, 0.14);
+      }
+
+      .status-error {
+        color: var(--error);
+        background: rgba(155, 35, 25, 0.14);
+      }
+
+      .result-grid {
+        display: grid;
+        gap: 12px;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
+
+      .result-card {
+        padding: 16px;
+        border-radius: var(--radius-lg);
+        background: rgba(255, 255, 255, 0.72);
+        border: 1px solid rgba(21, 34, 33, 0.08);
+      }
+
+      .result-card h3 {
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--muted);
+      }
+
+      .big-number {
+        margin-top: 8px;
+        font-size: 28px;
+        font-weight: 800;
+        letter-spacing: -0.04em;
+      }
+
+      .mini-note {
+        margin-top: 6px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      .scopes {
+        display: grid;
+        gap: 12px;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        margin-top: 14px;
+      }
+
+      .scope-card {
+        padding: 16px;
+        border-radius: var(--radius-lg);
+        background: rgba(255, 255, 255, 0.76);
+        border: 1px solid rgba(21, 34, 33, 0.08);
+      }
+
+      .scope-head {
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 12px;
+      }
+
+      .scope-name {
+        font-size: 14px;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+      }
+
+      .scope-grid {
+        display: grid;
+        gap: 8px;
+      }
+
+      .scope-row {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      .scope-row strong {
+        color: var(--ink);
+        font-weight: 800;
+      }
+
+      .chart-card,
+      .table-card,
+      .json-card {
+        margin-top: 18px;
+        padding: 20px;
+        border-radius: var(--radius-xl);
+        background: rgba(255, 255, 255, 0.76);
+        border: 1px solid rgba(21, 34, 33, 0.08);
+      }
+
+      .chart-wrap {
+        height: 280px;
+        border-radius: 18px;
+        background: linear-gradient(180deg, rgba(29, 108, 97, 0.06), rgba(182, 84, 47, 0.03));
+        border: 1px solid rgba(21, 34, 33, 0.08);
+        overflow: hidden;
+      }
+
+      .chart-wrap svg {
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+
+      .empty-state {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        height: 100%;
+        color: var(--muted);
+        font-size: 14px;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+
+      th,
+      td {
+        padding: 10px 8px;
+        text-align: left;
+        border-bottom: 1px solid rgba(21, 34, 33, 0.08);
+        font-size: 13px;
+      }
+
+      th {
+        font-size: 12px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+
+      .table-wrap {
+        overflow: auto;
+      }
+
+      pre {
+        margin: 0;
+        padding: 18px;
+        border-radius: 18px;
+        background: #18201f;
+        color: #d8ece4;
+        overflow: auto;
+        font-family: var(--mono);
+        font-size: 12px;
+        line-height: 1.6;
+        min-height: 220px;
+      }
+
+      .artifact-links {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 14px;
+      }
+
+      .hint {
+        color: var(--muted);
+        font-size: 13px;
+        line-height: 1.6;
+      }
+
+      @media (max-width: 1100px) {
+        .hero,
+        .layout,
+        .result-grid,
+        .scopes,
+        .field-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      @media (max-width: 720px) {
+        .page {
+          width: min(100vw - 14px, 100%);
+          margin: 6px auto 18px;
+          padding: 4px;
+        }
+
+        .hero-main,
+        .hero-side,
+        .panel {
+          padding: 18px;
+        }
+
+        h1 {
+          max-width: none;
+          font-size: 40px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <section class="hero">
+        <div class="card hero-main">
+          <div class="eyebrow">Research Workflow</div>
+          <h1>Simple backtesting for a real ticker and a real date range.</h1>
+          <p class="hero-copy">
+            Use this screen to test the API the same way the future <strong>trading-research-app</strong> client
+            would: choose a ticker, a daily date range and a moving average crossover setup, then inspect the run,
+            metrics, trades, equity curve and artifacts.
+          </p>
+          <div class="hero-links">
+            <a class="link-pill" href="/" target="_blank" rel="noreferrer">Root metadata</a>
+            <a class="link-pill" href="__API_PREFIX__/health" target="_blank" rel="noreferrer">Health</a>
+            <a class="link-pill" href="__API_PREFIX__/capabilities" target="_blank" rel="noreferrer">Capabilities</a>
+            <a class="link-pill" href="/ai/context" target="_blank" rel="noreferrer">AI Context</a>
+            <a class="link-pill" href="/docs" target="_blank" rel="noreferrer">OpenAPI Docs</a>
+          </div>
+        </div>
+        <aside class="card hero-side">
+          <div class="metric-box">
+            <div class="metric-label">Service</div>
+            <div class="metric-value">__SERVICE_NAME__</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Version</div>
+            <div class="metric-value">__SERVICE_VERSION__</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">API Prefix</div>
+            <div class="metric-value"><code>__API_PREFIX__</code></div>
+          </div>
+        </aside>
+      </section>
+
+      <div class="layout">
+        <section class="card panel">
+          <div class="panel-head">
+            <div>
+              <h2 class="panel-title">Strategy Builder</h2>
+              <div class="panel-copy">Ticker + daily range + moving average crossover parameters.</div>
+            </div>
+          </div>
+          <div class="field-grid">
+            <div class="field">
+              <label for="ticker">Ticker</label>
+              <input id="ticker" type="text" value="__DEFAULT_TICKER__" />
+            </div>
+            <div class="field">
+              <label for="timeframe">Timeframe</label>
+              <select id="timeframe">
+                <option value="1D">Daily (1D)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="start-date">Start date</label>
+              <input id="start-date" type="date" value="__DEFAULT_START__" />
+            </div>
+            <div class="field">
+              <label for="end-date">End date</label>
+              <input id="end-date" type="date" value="__DEFAULT_END__" />
+            </div>
+            <div class="field field-wide">
+              <label>Quick ranges</label>
+              <div class="segment">
+                <button class="button-soft" data-range="3m">Last 3 months</button>
+                <button class="button-soft" data-range="6m">Last 6 months</button>
+                <button class="button-soft" data-range="1y">Last year</button>
+                <button class="button-soft" data-range="2y">Last 2 years</button>
+              </div>
+            </div>
+            <div class="field">
+              <label for="fast-window">Fast moving average</label>
+              <input id="fast-window" type="number" min="2" max="252" step="1" value="20" />
+            </div>
+            <div class="field">
+              <label for="slow-window">Slow moving average</label>
+              <input id="slow-window" type="number" min="3" max="504" step="1" value="50" />
+            </div>
+            <div class="field">
+              <label for="initial-cash">Initial cash</label>
+              <input id="initial-cash" type="number" min="1000" step="1000" value="100000" />
+            </div>
+            <div class="field">
+              <label for="position-size">Position size %</label>
+              <input id="position-size" type="number" min="0.01" max="1" step="0.01" value="0.1" />
+            </div>
+            <div class="field">
+              <label for="commission-bps">Commission bps</label>
+              <input id="commission-bps" type="number" min="0" max="1000" step="0.1" value="5" />
+            </div>
+            <div class="field">
+              <label for="slippage-bps">Slippage bps</label>
+              <input id="slippage-bps" type="number" min="0" max="1000" step="0.1" value="2" />
+            </div>
+            <div class="field field-wide">
+              <label for="train-ratio">Validation split</label>
+              <input id="train-ratio" type="range" min="0.5" max="0.9" step="0.05" value="0.7" />
+              <div class="hint">In-sample vs out-of-sample split: <strong id="train-ratio-output">70%</strong> in-sample.</div>
+            </div>
+          </div>
+          <div class="segment" style="margin-top: 18px;">
+            <button class="button-primary" id="run-backtest">Run backtest</button>
+            <button class="button-soft" id="load-latest">Load latest stored run</button>
+            <button class="button-secondary" id="show-capabilities">Inspect capabilities</button>
+          </div>
+          <p class="hint" style="margin-top: 16px;">
+            Source used by this screen: <strong>Yahoo daily chart</strong>. The API call built here is a normal
+            `BacktestSpec`, so the future bot client can generate the same contract without using the UI.
+          </p>
+        </section>
+
+        <section class="card panel">
+          <div class="status-strip">
+            <div>
+              <div class="status-title" id="status-title">Ready</div>
+              <div class="status-text" id="status-text">Fill the form and launch a backtest run.</div>
+            </div>
+            <div class="status-chip status-idle" id="status-chip">Idle</div>
+          </div>
+
+          <div class="result-grid">
+            <div class="result-card">
+              <h3>Run ID</h3>
+              <div class="big-number" id="run-id">—</div>
+              <div class="mini-note" id="run-status">No run yet.</div>
+            </div>
+            <div class="result-card">
+              <h3>Dataset Version</h3>
+              <div class="big-number" id="dataset-version">—</div>
+              <div class="mini-note" id="dataset-source">Yahoo daily</div>
+            </div>
+            <div class="result-card">
+              <h3>Overall Return</h3>
+              <div class="big-number" id="headline-return">—</div>
+              <div class="mini-note" id="headline-drawdown">Max drawdown —</div>
+            </div>
+            <div class="result-card">
+              <h3>Trades</h3>
+              <div class="big-number" id="headline-trades">—</div>
+              <div class="mini-note" id="headline-winrate">Win rate —</div>
+            </div>
+          </div>
+
+          <div class="scopes" id="scope-cards"></div>
+
+          <div class="chart-card">
+            <div class="panel-head">
+              <div>
+                <h3 class="panel-title" style="font-size: 22px;">Overall Equity Curve</h3>
+                <div class="panel-copy">Uses the `overall` scope returned by `/equity`.</div>
+              </div>
+            </div>
+            <div class="chart-wrap" id="equity-chart"></div>
+          </div>
+
+          <div class="table-card">
+            <div class="panel-head">
+              <div>
+                <h3 class="panel-title" style="font-size: 22px;">Recent Trades</h3>
+                <div class="panel-copy">Latest completed trades from the current run.</div>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Scope</th>
+                    <th>Symbol</th>
+                    <th>Entry</th>
+                    <th>Exit</th>
+                    <th>PnL %</th>
+                    <th>Reason</th>
+                  </tr>
+                </thead>
+                <tbody id="trades-body">
+                  <tr><td colspan="6" class="hint">No trades loaded.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="json-card">
+            <div class="panel-head">
+              <div>
+                <h3 class="panel-title" style="font-size: 22px;">Artifacts and Raw API Output</h3>
+                <div class="panel-copy">Useful both for manual inspection and to understand what the bot will consume.</div>
+              </div>
+            </div>
+            <div class="artifact-links" id="artifact-links"></div>
+            <pre id="raw-output">{}</pre>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <script>
+      const apiPrefix = "__API_PREFIX__";
+      const storageKey = "backtesting_strategy_lab_latest_run";
+
+      const elements = {
+        ticker: document.getElementById("ticker"),
+        timeframe: document.getElementById("timeframe"),
+        startDate: document.getElementById("start-date"),
+        endDate: document.getElementById("end-date"),
+        fastWindow: document.getElementById("fast-window"),
+        slowWindow: document.getElementById("slow-window"),
+        initialCash: document.getElementById("initial-cash"),
+        positionSize: document.getElementById("position-size"),
+        commissionBps: document.getElementById("commission-bps"),
+        slippageBps: document.getElementById("slippage-bps"),
+        trainRatio: document.getElementById("train-ratio"),
+        trainRatioOutput: document.getElementById("train-ratio-output"),
+        statusTitle: document.getElementById("status-title"),
+        statusText: document.getElementById("status-text"),
+        statusChip: document.getElementById("status-chip"),
+        runId: document.getElementById("run-id"),
+        runStatus: document.getElementById("run-status"),
+        datasetVersion: document.getElementById("dataset-version"),
+        datasetSource: document.getElementById("dataset-source"),
+        headlineReturn: document.getElementById("headline-return"),
+        headlineDrawdown: document.getElementById("headline-drawdown"),
+        headlineTrades: document.getElementById("headline-trades"),
+        headlineWinrate: document.getElementById("headline-winrate"),
+        scopeCards: document.getElementById("scope-cards"),
+        tradesBody: document.getElementById("trades-body"),
+        equityChart: document.getElementById("equity-chart"),
+        artifactLinks: document.getElementById("artifact-links"),
+        rawOutput: document.getElementById("raw-output"),
+      };
+
+      function setStatus(kind, title, text) {
+        elements.statusTitle.textContent = title;
+        elements.statusText.textContent = text;
+        elements.statusChip.textContent = kind;
+        elements.statusChip.className = `status-chip status-${kind}`;
+      }
+
+      function formatNumber(value, fractionDigits = 2) {
+        if (value === null || value === undefined || Number.isNaN(Number(value))) {
+          return "—";
+        }
+        return Number(value).toLocaleString(undefined, {
+          minimumFractionDigits: fractionDigits,
+          maximumFractionDigits: fractionDigits,
+        });
+      }
+
+      function formatPct(value) {
+        if (value === null || value === undefined || Number.isNaN(Number(value))) {
+          return "—";
+        }
+        const numeric = Number(value);
+        const sign = numeric > 0 ? "+" : "";
+        return `${sign}${formatNumber(numeric, 2)}%`;
+      }
+
+      function formatJson(value) {
+        return JSON.stringify(value, null, 2);
+      }
+
+      function updateTrainRatioLabel() {
+        const percentage = Math.round(Number(elements.trainRatio.value) * 100);
+        elements.trainRatioOutput.textContent = `${percentage}%`;
+      }
+
+      function setQuickRange(token) {
+        const end = new Date();
+        const start = new Date(end);
+        if (token === "3m") {
+          start.setMonth(start.getMonth() - 3);
+        } else if (token === "6m") {
+          start.setMonth(start.getMonth() - 6);
+        } else if (token === "1y") {
+          start.setFullYear(start.getFullYear() - 1);
+        } else if (token === "2y") {
+          start.setFullYear(start.getFullYear() - 2);
+        }
+        elements.endDate.value = end.toISOString().slice(0, 10);
+        elements.startDate.value = start.toISOString().slice(0, 10);
+      }
+
+      function buildSpec() {
+        const ticker = elements.ticker.value.trim().toUpperCase();
+        const fastWindow = Number(elements.fastWindow.value);
+        const slowWindow = Number(elements.slowWindow.value);
+        if (!ticker) {
+          throw new Error("Ticker is required.");
+        }
+        if (fastWindow >= slowWindow) {
+          throw new Error("Fast moving average must be lower than the slow moving average.");
+        }
+        return {
+          spec_version: "backtest_spec.v1",
+          name: `ma-cross-${ticker.toLowerCase()}-${elements.startDate.value}-${elements.endDate.value}`,
+          description: `Moving average crossover on ${ticker} using Yahoo daily data.`,
+          source: {
+            source_app: "strategy_lab",
+            requested_by: "human_ui",
+          },
+          target: {
+            hypothesis_code: "moving_average_crossover",
+            strategy_code: "moving_average_crossover_long",
+          },
+          universe: {
+            symbols: [ticker],
+          },
+          data: {
+            source_type: "yahoo_chart",
+            timeframe: elements.timeframe.value,
+            start_date: elements.startDate.value,
+            end_date: elements.endDate.value,
+          },
+          strategy: {
+            engine: "native_daily_ohlcv_replay",
+            side: "long",
+            entry_rule: {
+              kind: "moving_average_cross",
+              fast_window: fastWindow,
+              slow_window: slowWindow,
+            },
+            exit_rule: {
+              kind: "moving_average_crossunder",
+            },
+          },
+          execution_model: {
+            initial_cash: Number(elements.initialCash.value),
+            position_size_pct: Number(elements.positionSize.value),
+            commission_bps: Number(elements.commissionBps.value),
+            slippage_bps: Number(elements.slippageBps.value),
+          },
+          validation_plan: {
+            split_mode: "date_ratio",
+            train_ratio: Number(elements.trainRatio.value),
+          },
+          outputs: {
+            include_trades: true,
+            include_equity: true,
+          },
+          metadata: {
+            ui: "playground",
+            provider: "yahoo_chart",
+          },
+        };
+      }
+
+      async function request(path, options = {}) {
+        const init = {
+          method: options.method || "GET",
+          headers: options.body ? { "content-type": "application/json" } : undefined,
+          body: options.body ? JSON.stringify(options.body) : undefined,
+        };
+        const response = await fetch(path, init);
+        const contentType = response.headers.get("content-type") || "";
+        const payload = contentType.includes("application/json")
+          ? await response.json()
+          : await response.text();
+        if (!response.ok) {
+          const detail = payload && typeof payload === "object" ? payload.detail || JSON.stringify(payload) : String(payload);
+          throw new Error(`${response.status} ${response.statusText}: ${detail}`);
+        }
+        return payload;
+      }
+
+      function renderScopeCards(metricsPayload) {
+        elements.scopeCards.innerHTML = "";
+        const scopes = metricsPayload?.items || [];
+        if (!scopes.length) {
+          elements.scopeCards.innerHTML = '<div class="scope-card hint">No metrics yet.</div>';
+          return;
+        }
+        scopes.forEach((item) => {
+          const payload = item.payload || {};
+          const card = document.createElement("div");
+          card.className = "scope-card";
+          card.innerHTML = `
+            <div class="scope-head">
+              <div class="scope-name">${item.scope.replaceAll("_", " ")}</div>
+              <div class="hint">${payload.bars ?? 0} bars</div>
+            </div>
+            <div class="scope-grid">
+              <div class="scope-row"><span>Total return</span><strong>${formatPct(payload.total_return_pct)}</strong></div>
+              <div class="scope-row"><span>Trades</span><strong>${formatNumber(payload.trade_count ?? 0, 0)}</strong></div>
+              <div class="scope-row"><span>Win rate</span><strong>${formatPct(payload.win_rate_pct)}</strong></div>
+              <div class="scope-row"><span>Max drawdown</span><strong>${formatPct(payload.max_drawdown_pct)}</strong></div>
+              <div class="scope-row"><span>Profit factor</span><strong>${payload.profit_factor ?? "—"}</strong></div>
+            </div>
+          `;
+          elements.scopeCards.appendChild(card);
+        });
+      }
+
+      function renderTrades(tradesPayload) {
+        const items = (tradesPayload?.items || []).slice(-12).reverse();
+        if (!items.length) {
+          elements.tradesBody.innerHTML = '<tr><td colspan="6" class="hint">No trades for this run.</td></tr>';
+          return;
+        }
+        elements.tradesBody.innerHTML = items.map((item) => `
+          <tr>
+            <td>${item.scope}</td>
+            <td>${item.symbol}</td>
+            <td>${item.entry_date}</td>
+            <td>${item.exit_date}</td>
+            <td>${formatPct((item.pnl_pct || 0) * 100)}</td>
+            <td>${item.exit_reason}</td>
+          </tr>
+        `).join("");
+      }
+
+      function renderArtifacts(artifactsPayload) {
+        elements.artifactLinks.innerHTML = "";
+        (artifactsPayload?.items || []).forEach((item) => {
+          if (!item.download_url) {
+            return;
+          }
+          const link = document.createElement("a");
+          link.className = "artifact-link";
+          link.href = item.download_url;
+          link.target = "_blank";
+          link.rel = "noreferrer";
+          link.textContent = `Open ${item.artifact_type}`;
+          elements.artifactLinks.appendChild(link);
+        });
+      }
+
+      function renderEquity(equityPayload) {
+        const points = (equityPayload?.items || []).filter((item) => item.scope === "overall");
+        if (!points.length) {
+          elements.equityChart.innerHTML = '<div class="empty-state">No equity points available.</div>';
+          return;
+        }
+        const width = 900;
+        const height = 280;
+        const padding = 22;
+        const values = points.map((item) => Number(item.equity));
+        const minValue = Math.min(...values);
+        const maxValue = Math.max(...values);
+        const range = Math.max(maxValue - minValue, 1);
+        const stepX = points.length === 1 ? 0 : (width - padding * 2) / (points.length - 1);
+        const polyline = points.map((item, index) => {
+          const x = padding + index * stepX;
+          const y = height - padding - ((Number(item.equity) - minValue) / range) * (height - padding * 2);
+          return `${x},${y}`;
+        }).join(" ");
+        const lastPoint = points[points.length - 1];
+        elements.equityChart.innerHTML = `
+          <svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-label="Overall equity curve">
+            <defs>
+              <linearGradient id="equityFill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="rgba(29,108,97,0.35)"></stop>
+                <stop offset="100%" stop-color="rgba(29,108,97,0.02)"></stop>
+              </linearGradient>
+            </defs>
+            <polyline
+              fill="none"
+              stroke="#1d6c61"
+              stroke-width="4"
+              stroke-linejoin="round"
+              stroke-linecap="round"
+              points="${polyline}"
+            ></polyline>
+            <circle cx="${padding + (points.length - 1) * stepX}" cy="${height - padding - ((Number(lastPoint.equity) - minValue) / range) * (height - padding * 2)}" r="5" fill="#b6542f"></circle>
+          </svg>
+        `;
+      }
+
+      function updateHeadline(metricsPayload, statusPayload, tradesPayload) {
+        const overall = (metricsPayload?.items || []).find((item) => item.scope === "overall")?.payload || {};
+        elements.runStatus.textContent = statusPayload?.status || "unknown";
+        elements.datasetVersion.textContent = statusPayload?.dataset_version || "—";
+        elements.datasetSource.textContent = `${statusPayload?.result_summary?.engine || "native_daily_ohlcv_replay"} · yahoo_chart`;
+        elements.headlineReturn.textContent = formatPct(overall.total_return_pct);
+        elements.headlineDrawdown.textContent = `Max drawdown ${formatPct(overall.max_drawdown_pct)}`;
+        elements.headlineTrades.textContent = formatNumber((tradesPayload?.items || []).length, 0);
+        elements.headlineWinrate.textContent = `Win rate ${formatPct(overall.win_rate_pct)}`;
+      }
+
+      function setRunId(runId) {
+        elements.runId.textContent = runId || "—";
+        if (runId) {
+          localStorage.setItem(storageKey, runId);
+        }
+      }
+
+      async function loadRun(runId) {
+        setStatus("warn", "Loading run", `Fetching run ${runId}...`);
+        const statusPayload = await request(`${apiPrefix}/backtests/${runId}`);
+        const [metricsPayload, tradesPayload, equityPayload, artifactsPayload] = await Promise.all([
+          request(`${apiPrefix}/backtests/${runId}/metrics`),
+          request(`${apiPrefix}/backtests/${runId}/trades`),
+          request(`${apiPrefix}/backtests/${runId}/equity`),
+          request(`${apiPrefix}/backtests/${runId}/artifacts`),
+        ]);
+        elements.rawOutput.textContent = formatJson({
+          run: statusPayload,
+          metrics: metricsPayload,
+          trades: tradesPayload,
+          equity: {
+            run_id: equityPayload.run_id,
+            item_count: equityPayload.items.length,
+            split_summary: equityPayload.split_summary,
+          },
+          artifacts: artifactsPayload,
+        });
+        setRunId(runId);
+        updateHeadline(metricsPayload, statusPayload, tradesPayload);
+        renderScopeCards(metricsPayload);
+        renderTrades(tradesPayload);
+        renderEquity(equityPayload);
+        renderArtifacts(artifactsPayload);
+        setStatus(statusPayload.status === "completed" ? "ok" : "warn", "Run loaded", `Run ${runId} is ${statusPayload.status}.`);
+        return statusPayload;
+      }
+
+      async function pollRun(runId) {
+        setStatus("warn", "Run queued", `Polling run ${runId} until it finishes...`);
+        for (let attempt = 1; attempt <= 120; attempt += 1) {
+          const payload = await request(`${apiPrefix}/backtests/${runId}`);
+          elements.rawOutput.textContent = formatJson(payload);
+          setRunId(runId);
+          elements.runStatus.textContent = payload.status;
+          if (["completed", "failed", "cancelled"].includes(payload.status)) {
+            await loadRun(runId);
+            return payload;
+          }
+          await new Promise((resolve) => window.setTimeout(resolve, 600));
+        }
+        setStatus("warn", "Polling timed out", "The run did not reach a terminal state in time.");
+        return null;
+      }
+
+      async function runBacktest() {
+        const spec = buildSpec();
+        setStatus("warn", "Submitting backtest", `Creating a run for ${spec.universe.symbols[0]}...`);
+        elements.rawOutput.textContent = formatJson(spec);
+        const response = await request(`${apiPrefix}/backtests`, { method: "POST", body: spec });
+        setRunId(response.run_id);
+        elements.runStatus.textContent = response.status;
+        await pollRun(response.run_id);
+      }
+
+      async function showCapabilities() {
+        setStatus("warn", "Loading capabilities", "Inspecting the supported API surface...");
+        const payload = await request(`${apiPrefix}/capabilities`);
+        elements.rawOutput.textContent = formatJson(payload);
+        setStatus("ok", "Capabilities loaded", "The raw capabilities response is shown below.");
+      }
+
+      function bootstrap() {
+        updateTrainRatioLabel();
+        elements.rawOutput.textContent = formatJson({
+          service: "__SERVICE_NAME__",
+          version: "__SERVICE_VERSION__",
+          api_prefix: apiPrefix,
+          quick_start: "Fill the form and click Run backtest.",
+        });
+        const latestRun = localStorage.getItem(storageKey);
+        if (latestRun) {
+          elements.runId.textContent = latestRun;
+          elements.runStatus.textContent = "stored locally";
+        }
+      }
+
+      document.getElementById("run-backtest").addEventListener("click", async () => {
+        try {
+          await runBacktest();
+        } catch (error) {
+          setStatus("error", "Backtest failed", error.message);
+          elements.rawOutput.textContent = formatJson({ error: error.message });
+        }
+      });
+
+      document.getElementById("load-latest").addEventListener("click", async () => {
+        const latestRun = localStorage.getItem(storageKey);
+        if (!latestRun) {
+          setStatus("warn", "No stored run", "Run one backtest first so the UI can remember it.");
+          return;
+        }
+        try {
+          await loadRun(latestRun);
+        } catch (error) {
+          setStatus("error", "Loading failed", error.message);
+          elements.rawOutput.textContent = formatJson({ error: error.message });
+        }
+      });
+
+      document.getElementById("show-capabilities").addEventListener("click", async () => {
+        try {
+          await showCapabilities();
+        } catch (error) {
+          setStatus("error", "Capabilities failed", error.message);
+          elements.rawOutput.textContent = formatJson({ error: error.message });
+        }
+      });
+
+      document.querySelectorAll("[data-range]").forEach((button) => {
+        button.addEventListener("click", () => setQuickRange(button.dataset.range));
+      });
+
+      elements.trainRatio.addEventListener("input", updateTrainRatioLabel);
+
+      bootstrap();
+    </script>
+  </body>
+</html>

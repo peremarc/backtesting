@@ -136,3 +136,72 @@ def test_backtest_spec_rejects_missing_inline_bar_coverage_for_universe():
         loc=(),
         message="bars_by_symbol is missing symbols: MSFT",
     )
+
+
+def test_backtest_spec_accepts_yahoo_chart_moving_average_strategy():
+    payload = {
+        "spec_version": "backtest_spec.v1",
+        "name": "yahoo-ma-cross",
+        "universe": {"symbols": ["AAPL"]},
+        "data": {
+            "source_type": "yahoo_chart",
+            "timeframe": "1D",
+            "start_date": "2024-01-01",
+            "end_date": "2024-12-31",
+        },
+        "strategy": {
+            "engine": "native_daily_ohlcv_replay",
+            "side": "long",
+            "entry_rule": {
+                "kind": "moving_average_cross",
+                "fast_window": 20,
+                "slow_window": 50,
+            },
+            "exit_rule": {
+                "kind": "moving_average_crossunder",
+            },
+        },
+    }
+
+    spec = BacktestSpec.model_validate(payload)
+
+    assert spec.data.source_type == "yahoo_chart"
+    assert spec.strategy.entry_rule.kind == "moving_average_cross"
+    assert spec.strategy.entry_rule.fast_window == 20
+    assert spec.strategy.entry_rule.slow_window == 50
+    assert spec.strategy.exit_rule.kind == "moving_average_crossunder"
+
+
+def test_backtest_spec_rejects_invalid_moving_average_windows():
+    payload = {
+        "spec_version": "backtest_spec.v1",
+        "name": "yahoo-ma-invalid",
+        "universe": {"symbols": ["AAPL"]},
+        "data": {
+            "source_type": "yahoo_chart",
+            "timeframe": "1D",
+            "start_date": "2024-01-01",
+            "end_date": "2024-12-31",
+        },
+        "strategy": {
+            "engine": "native_daily_ohlcv_replay",
+            "side": "long",
+            "entry_rule": {
+                "kind": "moving_average_cross",
+                "fast_window": 50,
+                "slow_window": 20,
+            },
+            "exit_rule": {
+                "kind": "moving_average_crossunder",
+            },
+        },
+    }
+
+    with pytest.raises(ValidationError) as exc_info:
+        BacktestSpec.model_validate(payload)
+
+    _assert_single_error(
+        exc_info,
+        loc=("strategy", "entry_rule"),
+        message="moving_average_cross requires fast_window < slow_window",
+    )

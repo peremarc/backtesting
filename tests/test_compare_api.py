@@ -80,6 +80,7 @@ def test_compare_completed_runs_orders_by_total_return_pct():
     assert payload["ordered_run_ids"] == [item["run_id"] for item in payload["items"]]
     assert all(item["status"] == "completed" for item in payload["items"])
     assert all({scope["scope"] for scope in item["scopes"]} == {"overall", "in_sample", "out_of_sample"} for item in payload["items"])
+    assert all(item["split_summary"]["split_mode"] == "date_ratio" for item in payload["items"])
 
     headline_values = [item["headline_value"] for item in payload["items"]]
     assert headline_values == sorted(headline_values, reverse=True)

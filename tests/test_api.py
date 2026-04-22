@@ -73,6 +73,12 @@ def test_create_backtest_run_and_fetch_results():
         assert trades.status_code == 200
         assert equity.status_code == 200
         assert artifacts.status_code == 200
+        assert metrics.json()["dataset_version"] == status_payload["dataset_version"]
+        assert trades.json()["dataset_version"] == status_payload["dataset_version"]
+        assert equity.json()["dataset_version"] == status_payload["dataset_version"]
+        assert metrics.json()["split_summary"]["split_mode"] == "date_ratio"
+        assert trades.json()["split_summary"]["split_mode"] == "date_ratio"
+        assert equity.json()["split_summary"]["split_mode"] == "date_ratio"
         assert {item["scope"] for item in metrics.json()["items"]} == {"overall", "in_sample", "out_of_sample"}
         assert len(equity.json()["items"]) > 0
         assert len(artifacts.json()["items"]) >= 3

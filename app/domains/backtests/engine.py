@@ -40,6 +40,7 @@ class EquityPoint:
 @dataclass(frozen=True)
 class EngineResult:
     dataset_snapshot: DatasetSnapshot
+    split_summary: dict
     metrics_by_scope: dict[str, dict]
     trades: list[ExecutedTrade]
     equity_points: list[EquityPoint]
@@ -49,6 +50,11 @@ class EngineResult:
 def run_backtest_spec(spec: BacktestSpec, *, cancel_requested) -> EngineResult:
     dataset_snapshot = build_dataset_snapshot(spec)
     segments = _segment_bars(dataset_snapshot.symbol_bars, train_ratio=spec.validation_plan.train_ratio)
+    split_summary = _build_split_summary(
+        segments,
+        split_mode=spec.validation_plan.split_mode,
+        train_ratio=spec.validation_plan.train_ratio,
+    )
     trades: list[ExecutedTrade] = []
     equity_points: list[EquityPoint] = []
     metrics_by_scope: dict[str, dict] = {}
@@ -74,9 +80,11 @@ def run_backtest_spec(spec: BacktestSpec, *, cancel_requested) -> EngineResult:
         "scopes_completed": list(metrics_by_scope),
         "overall_trade_count": metrics_by_scope["overall"]["trade_count"],
         "overall_total_return_pct": metrics_by_scope["overall"]["total_return_pct"],
+        "split_summary": split_summary,
     }
     return EngineResult(
         dataset_snapshot=dataset_snapshot,
+        split_summary=split_summary,
         metrics_by_scope=metrics_by_scope,
         trades=trades,
         equity_points=equity_points,
@@ -130,14 +138,42 @@ def _simulate_symbol(
     spec: BacktestSpec,
     cancel_requested,
 ) -> tuple[list[ExecutedTrade], list[EquityPoint]]:
+    if spec.strategy.entry_rule.kind == "moving_average_cross":
+        return _simulate_symbol_moving_average(
+            scope=scope,
+            symbol=symbol,
+            bars=bars,
+            allocated_cash=allocated_cash,
+            spec=spec,
+            cancel_requested=cancel_requested,
+        )
+    return _simulate_symbol_breakout(
+        scope=scope,
+        symbol=symbol,
+        bars=bars,
+        allocated_cash=allocated_cash,
+        spec=spec,
+        cancel_requested=cancel_requested,
+    )
+
+
+def _simulate_symbol_breakout(
+    *,
+    scope: str,
+    symbol: str,
+    bars: list[DailyBar],
+    allocated_cash: float,
+    spec: BacktestSpec,
+    cancel_requested,
+) -> tuple[list[ExecutedTrade], list[EquityPoint]]:
     if not bars:
         return [], []
     commission_rate = spec.execution_model.commission_bps / 10_000.0
     slippage_rate = spec.execution_model.slippage_bps / 10_000.0
-    lookback = spec.strategy.entry_rule.lookback_days
-    max_hold_days = spec.strategy.exit_rule.max_hold_days
-    stop_loss_pct = spec.strategy.exit_rule.stop_loss_pct
-    take_profit_pct = spec.strategy.exit_rule.take_profit_pct
+    lookback = spec.strategy.entry_rule.lookback_days or 20
+    max_hold_days = spec.strategy.exit_rule.max_hold_days or 10
+    stop_loss_pct = spec.strategy.exit_rule.stop_loss_pct or 0.05
+    take_profit_pct = spec.strategy.exit_rule.take_profit_pct or 0.10
     position_size_pct = spec.execution_model.position_size_pct
 
     trades: list[ExecutedTrade] = []
@@ -259,6 +295,146 @@ def _simulate_symbol(
     return trades, equity_points
 
 
+def _simulate_symbol_moving_average(
+    *,
+    scope: str,
+    symbol: str,
+    bars: list[DailyBar],
+    allocated_cash: float,
+    spec: BacktestSpec,
+    cancel_requested,
+) -> tuple[list[ExecutedTrade], list[EquityPoint]]:
+    if not bars:
+        return [], []
+    commission_rate = spec.execution_model.commission_bps / 10_000.0
+    slippage_rate = spec.execution_model.slippage_bps / 10_000.0
+    position_size_pct = spec.execution_model.position_size_pct
+    fast_window = spec.strategy.entry_rule.fast_window or 20
+    slow_window = spec.strategy.entry_rule.slow_window or 50
+    closes = [bar.close for bar in bars]
+    fast_values = _rolling_mean(closes, fast_window)
+    slow_values = _rolling_mean(closes, slow_window)
+
+    trades: list[ExecutedTrade] = []
+    equity_points: list[EquityPoint] = []
+    cash = allocated_cash
+    position: dict | None = None
+
+    for index, bar in enumerate(bars):
+        if cancel_requested():
+            raise RunCancelled("Backtest run cancelled by user.")
+
+        current_fast = fast_values[index]
+        current_slow = slow_values[index]
+        previous_fast = fast_values[index - 1] if index > 0 else None
+        previous_slow = slow_values[index - 1] if index > 0 else None
+        crossed_up = (
+            previous_fast is not None
+            and previous_slow is not None
+            and current_fast is not None
+            and current_slow is not None
+            and previous_fast <= previous_slow
+            and current_fast > current_slow
+        )
+        crossed_down = (
+            previous_fast is not None
+            and previous_slow is not None
+            and current_fast is not None
+            and current_slow is not None
+            and previous_fast >= previous_slow
+            and current_fast < current_slow
+        )
+
+        if position is not None and crossed_down and index > position["entry_index"]:
+            exit_price = bar.close * (1 - slippage_rate)
+            proceeds = exit_price * position["quantity"]
+            exit_commission = proceeds * commission_rate
+            cash += proceeds - exit_commission
+            pnl_abs = cash - position["cash_before_entry"]
+            pnl_pct = pnl_abs / max(position["cash_before_entry"], 1.0)
+            trades.append(
+                ExecutedTrade(
+                    scope=scope,
+                    symbol=symbol,
+                    side="long",
+                    entry_date=position["entry_date"],
+                    exit_date=bar.date,
+                    entry_price=round(position["entry_price"], 4),
+                    exit_price=round(exit_price, 4),
+                    quantity=position["quantity"],
+                    pnl_abs=round(pnl_abs, 4),
+                    pnl_pct=round(pnl_pct, 6),
+                    bars_held=index - position["entry_index"],
+                    exit_reason="moving_average_crossunder",
+                )
+            )
+            position = None
+
+        if position is None and crossed_up:
+            entry_price = bar.close * (1 + slippage_rate)
+            notional_budget = cash * position_size_pct
+            quantity = int(notional_budget // entry_price)
+            if quantity > 0:
+                gross_cost = entry_price * quantity
+                entry_commission = gross_cost * commission_rate
+                total_cost = gross_cost + entry_commission
+                if total_cost <= cash:
+                    cash_before_entry = cash
+                    cash -= total_cost
+                    position = {
+                        "entry_index": index,
+                        "entry_date": bar.date,
+                        "entry_price": entry_price,
+                        "quantity": quantity,
+                        "cash_before_entry": cash_before_entry,
+                    }
+
+        position_value = 0.0 if position is None else position["quantity"] * bar.close
+        equity_points.append(
+            EquityPoint(
+                scope=scope,
+                trade_date=bar.date,
+                equity=round(cash + position_value, 4),
+                cash=round(cash, 4),
+                position_value=round(position_value, 4),
+            )
+        )
+
+    if position is not None:
+        final_bar = bars[-1]
+        exit_price = final_bar.close * (1 - slippage_rate)
+        proceeds = exit_price * position["quantity"]
+        exit_commission = proceeds * commission_rate
+        cash += proceeds - exit_commission
+        pnl_abs = cash - position["cash_before_entry"]
+        pnl_pct = pnl_abs / max(position["cash_before_entry"], 1.0)
+        trades.append(
+            ExecutedTrade(
+                scope=scope,
+                symbol=symbol,
+                side="long",
+                entry_date=position["entry_date"],
+                exit_date=final_bar.date,
+                entry_price=round(position["entry_price"], 4),
+                exit_price=round(exit_price, 4),
+                quantity=position["quantity"],
+                pnl_abs=round(pnl_abs, 4),
+                pnl_pct=round(pnl_pct, 6),
+                bars_held=max(0, len(bars) - 1 - position["entry_index"]),
+                exit_reason="segment_end",
+            )
+        )
+        equity_points[-1] = EquityPoint(
+            scope=scope,
+            trade_date=final_bar.date,
+            equity=round(cash, 4),
+            cash=round(cash, 4),
+            position_value=0.0,
+        )
+
+    return trades, equity_points
+
+
 def _aggregate_equity(scope: str, symbol_equity: dict[str, list[EquityPoint]], allocated_cash: float) -> list[EquityPoint]:
     if not symbol_equity:
         return []
@@ -334,6 +510,49 @@ def _compute_metrics(
     }
 
 
+def _build_split_summary(
+    segments: dict[str, dict[str, list[DailyBar]]],
+    *,
+    split_mode: str,
+    train_ratio: float,
+) -> dict:
+    return {
+        "split_mode": split_mode,
+        "train_ratio": round(train_ratio, 6),
+        "scopes": {
+            scope: _summarize_scope(scope, symbol_bars)
+            for scope, symbol_bars in segments.items()
+        },
+    }
+
+
+def _summarize_scope(scope: str, symbol_bars: dict[str, list[DailyBar]]) -> dict:
+    total_bars = sum(len(bars) for bars in symbol_bars.values())
+    symbols: dict[str, dict] = {}
+    first_dates: list[date] = []
+    last_dates: list[date] = []
+    for symbol, bars in sorted(symbol_bars.items()):
+        first_bar = bars[0] if bars else None
+        last_bar = bars[-1] if bars else None
+        if first_bar is not None:
+            first_dates.append(first_bar.date)
+        if last_bar is not None:
+            last_dates.append(last_bar.date)
+        symbols[symbol] = {
+            "bar_count": len(bars),
+            "start_date": first_bar.date.isoformat() if first_bar else None,
+            "end_date": last_bar.date.isoformat() if last_bar else None,
+        }
+    return {
+        "scope": scope,
+        "symbol_count": len(symbol_bars),
+        "bar_count": total_bars,
+        "start_date": min(first_dates).isoformat() if first_dates else None,
+        "end_date": max(last_dates).isoformat() if last_dates else None,
+        "symbols": symbols,
+    }
+
+
 def _max_drawdown_pct(equity_points: list[EquityPoint], initial_cash: float) -> float:
     peak = initial_cash
     max_drawdown = 0.0
@@ -344,3 +563,19 @@ def _max_drawdown_pct(equity_points: list[EquityPoint], initial_cash: float) -> 
         drawdown = ((point.equity / peak) - 1.0) * 100.0
         max_drawdown = min(max_drawdown, drawdown)
     return max_drawdown
+
+
+def _rolling_mean(values: list[float], window: int) -> list[float | None]:
+    if window <= 0:
+        raise ValueError("window must be > 0")
+    result: list[float | None] = []
+    rolling_sum = 0.0
+    for index, value in enumerate(values):
+        rolling_sum += value
+        if index >= window:
+            rolling_sum -= values[index - window]
+        if index + 1 < window:
+            result.append(None)
+        else:
+            result.append(rolling_sum / window)
+    return result
